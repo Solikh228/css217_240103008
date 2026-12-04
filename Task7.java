@@ -1,62 +1,87 @@
-import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.List;
 
-interface DeliveryChannelStrategy {
-    boolean send(String recipient, String content);
+interface CartCalculator {
+    double calculateTotal(List<Double> items);
 }
 
-class EmailDelivery implements DeliveryChannelStrategy {
-    public boolean send(String recipient, String content) {
-        System.out.println("[EMAIL -> " + recipient + "] " + content);
-        return true;
+class BaseCartCalculator implements CartCalculator {
+    public double calculateTotal(List<Double> items) {
+        double sum = 0;
+        for (double price : items) sum += price;
+        return sum;
     }
 }
 
-class SmsDelivery implements DeliveryChannelStrategy {
-    public boolean send(String recipient, String content) {
-        System.out.println("[SMS -> " + recipient + "] " + content.substring(0, Math.min(160, content.length())));
-        return true;
+class PercentageCouponDecorator implements CartCalculator {
+    private CartCalculator next;
+    private double percent;
+
+    public PercentageCouponDecorator(CartCalculator next, double percent) {
+        this.next = next;
+        this.percent = percent;
+    }
+
+    public double calculateTotal(List<Double> items) {
+        return next.calculateTotal(items) * (1 - percent / 100.0);
     }
 }
 
-class PushNotificationDelivery implements DeliveryChannelStrategy {
-    public boolean send(String recipient, String content) {
-        System.out.println("[PUSH -> " + recipient + "] " + content);
-        return true;
+class FlatVoucherDecorator implements CartCalculator {
+    private CartCalculator next;
+    private double discount;
+
+    public FlatVoucherDecorator(CartCalculator next, double discount) {
+        this.next = next;
+        this.discount = discount;
+    }
+
+    public double calculateTotal(List<Double> items) {
+        return Math.max(0, next.calculateTotal(items) - discount);
     }
 }
 
-class UserPreferenceStore {
-    String getContact(String userId) { return "user_" + userId + "@example.com"; }
-}
+class RegionalTaxDecorator implements CartCalculator {
+    private CartCalculator next;
+    private double taxRate;
 
-class TemplateFormatter {
-    String render(String key, Map<String, Object> payload) {
-        String body = payload.entrySet().stream().map(e -> e.getKey() + "=" + e.getValue()).collect(Collectors.joining(", "));
-        return "[" + key.toUpperCase() + "] " + body;
+    public RegionalTaxDecorator(CartCalculator next, double taxRate) {
+        this.next = next;
+        this.taxRate = taxRate;
+    }
+
+    public double calculateTotal(List<Double> items) {
+        return next.calculateTotal(items) * (1 + taxRate / 100.0);
     }
 }
 
-class DeliveryLogger {
-    void log(String userId, String key, boolean ok) {
-        System.out.println("LOG: user=" + userId + ", key=" + key + ", status=" + (ok ? "OK" : "FAIL"));
+class FreeShippingThresholdDecorator implements CartCalculator {
+    private CartCalculator next;
+    private double threshold;
+    private double shippingFee;
+
+    public FreeShippingThresholdDecorator(CartCalculator next, double threshold, double shippingFee) {
+        this.next = next;
+        this.threshold = threshold;
+        this.shippingFee = shippingFee;
+    }
+
+    public double calculateTotal(List<Double> items) {
+        double subtotal = next.calculateTotal(items);
+        return subtotal >= threshold ? subtotal : subtotal + shippingFee;
     }
 }
 
-class NotificationFacade {
-    private DeliveryChannelStrategy strategy;
-    private final UserPreferenceStore prefs = new UserPreferenceStore();
-    private final TemplateFormatter formatter = new TemplateFormatter();
-    private final DeliveryLogger logger = new DeliveryLogger();
+public class Task07 {
+    public static void main(String[] args) {
+        List<Double> cart = List.of(50.0, 40.0, 30.0); 
 
-    NotificationFacade(DeliveryChannelStrategy strategy) { this.strategy = strategy; }
-    void setStrategy(DeliveryChannelStrategy strategy) { this.strategy = strategy; }
+        
+        CartCalculator calc = new BaseCartCalculator();
+        calc = new PercentageCouponDecorator(calc, 10);       
+        calc = new FlatVoucherDecorator(calc, 15);           
+        calc = new FreeShippingThresholdDecorator(calc, 100, 10); 
+        calc = new RegionalTaxDecorator(calc, 12);            
 
-    boolean sendAlert(String userId, String messageKey, Map<String, Object> payload) {
-        String contact = prefs.getContact(userId);
-        String msg = formatter.render(messageKey, payload);
-        boolean sent = strategy.send(contact, msg);
-        logger.log(userId, messageKey, sent);
-        return sent;
+        System.out.printf("Final total: $%.2f%n", calc.calculateTotal(cart));
     }
 }
