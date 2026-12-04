@@ -1,98 +1,53 @@
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.util.*;
+import java.time.Instant;
 
-interface LogParserStrategy {
-    Map<String, Object> parse(String rawEvent);
+interface DatabaseChannel {
+    void execute(String statement);
+    void release();
 }
 
-class JsonLogParser implements LogParserStrategy {
-    public Map<String, Object> parse(String raw) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("raw_json", raw);
-        m.put("user_email", "alice@example.com");
-        return m;
+class PhysicalDbConnection implements DatabaseChannel {
+    private boolean open = true;
+
+    public void execute(String statement) {
+        if (!open) throw new IllegalStateException("Connection is closed");
+        System.out.println("[DB] Executing: " + statement);
+    }
+
+    public void release() {
+        open = false;
+        System.out.println("[DB] Physical connection closed");
     }
 }
 
-class SyslogParser implements LogParserStrategy {
-    public Map<String, Object> parse(String raw) {
-        String[] parts = raw.split(" ", 3);
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("facility", parts[0]);
-        m.put("user_email", parts.length > 2 ? parts[2] : "unknown");
-        return m;
+class SmartConnectionProxy implements DatabaseChannel {
+    private PhysicalDbConnection connection;
+    private int refCount;
+
+    public SmartConnectionProxy(PhysicalDbConnection connection, int initialRefs) {
+        this.connection = connection;
+        this.refCount = initialRefs;
     }
-}
 
-interface RedactionStrategy {
-    String redact(String value);
-}
-
-class MaskPiiStrategy implements RedactionStrategy {
-    public String redact(String v) { return v.length() > 2 ? v.substring(0, 2) + "***" : "***"; }
-}
-
-class HashIdentifierStrategy implements RedactionStrategy {
-    public String redact(String v) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] h = md.digest(v.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(h).substring(0, 16);
-        } catch (Exception e) { throw new RuntimeException(e); }
+    public void execute(String statement) {
+        System.out.println("[Log " + Instant.now() + "] " + statement);
+        connection.execute(statement);
     }
-}
 
-class StreamReader {
-    List<String> readLines(List<String> raw) { return raw.stream().map(String::trim).filter(s -> !s.isEmpty()).toList(); }
-}
-
-class SchemaValidator {
-    boolean isValid(Map<String, Object> rec) { return rec != null && !rec.isEmpty(); }
-}
-
-class BatchBuffer {
-    private final List> buf = new ArrayList<>();
-    void push(Map<String, Object> r) { buf.add(r); }
-    List> flush() { List> copy = new ArrayList<>(buf); buf.clear(); return copy; }
-}
-
-class SiemForwarder {
-    boolean sendWithRetry(List> batch, int maxRetries) {
-        for (int i = 1; i <= maxRetries; i++) {
-            System.out.println("SIEM batch sent (" + batch.size() + ") attempt " + i);
-            return true;
+    public void release() {
+        refCount--;
+        System.out.println("[Proxy] Active references: " + refCount);
+        if (refCount <= 0) {
+            connection.release();
         }
-        return false;
     }
 }
 
-class LogIngestionFacade {
-    private LogParserStrategy parser;
-    private RedactionStrategy redactor;
-    private final StreamReader reader = new StreamReader();
-    private final SchemaValidator validator = new SchemaValidator();
-    private final BatchBuffer buffer = new BatchBuffer();
-    private final SiemForwarder siem = new SiemForwarder();
-
-    LogIngestionFacade(LogParserStrategy parser, RedactionStrategy redactor) {
-        this.parser = parser;
-        this.redactor = redactor;
-    }
-
-    void setStrategies(LogParserStrategy parser, RedactionStrategy redactor) {
-        this.parser = parser;
-        this.redactor = redactor;
-    }
-
-    boolean ingestBatch(List<String> rawEvents) {
-        for (String line : reader.readLines(rawEvents)) {
-            Map<String, Object> rec = parser.parse(line);
-            if (!validator.isValid(rec)) continue;
-            if (rec.containsKey("user_email")) rec.put("user_email", redactor.redact(String.valueOf(rec.get("user_email"))));
-            buffer.push(rec);
-        }
-        return siem.sendWithRetry(buffer.flush(), 3);
+public class Task18 {
+    public static void main(String[] args) {
+        SmartConnectionProxy proxy = new SmartConnectionProxy(new PhysicalDbConnection(), 2);
+        proxy.execute("SELECT * FROM users");
+        proxy.release();
+        proxy.execute("UPDATE users SET active = 1");
+        proxy.release();
     }
 }
-//vibe code

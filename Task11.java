@@ -1,75 +1,52 @@
-import java.nio.charset.StandardCharsets;
-import java.util.*;
+import java.util.regex.*;
 
-interface BackupStrategy {
-    Map<String, String> filterFiles(Map<String, String> all, Map<String, String> lastFull, Map<String, String> lastAny);
+interface JsonAnalyticsConsumer {
+    void consumeJson(String jsonPayload);
 }
 
-class FullBackupStrategy implements BackupStrategy {
-    public Map<String, String> filterFiles(Map<String, String> all, Map<String, String> lf, Map<String, String> la) {
-        return new LinkedHashMap<>(all);
+class ConsoleAnalyticsConsumer implements JsonAnalyticsConsumer {
+    public void consumeJson(String jsonPayload) {
+        System.out.println("Analytics received JSON: " + jsonPayload);
     }
 }
 
-class IncrementalBackupStrategy implements BackupStrategy {
-    public Map<String, String> filterFiles(Map<String, String> all, Map<String, String> lf, Map<String, String> la) {
-        Map<String, String> res = new LinkedHashMap<>();
-        all.forEach((k, v) -> { if (!v.equals(la.get(k))) res.put(k, v); });
-        return res;
+class XmlStockTicker {
+    public String getLatestXml() {
+        return "<quote><symbol>AAPL</symbol><price>189.40</price></quote>";
     }
 }
 
-class DifferentialBackupStrategy implements BackupStrategy {
-    public Map<String, String> filterFiles(Map<String, String> all, Map<String, String> lf, Map<String, String> la) {
-        Map<String, String> res = new LinkedHashMap<>();
-        all.forEach((k, v) -> { if (!v.equals(lf.get(k))) res.put(k, v); });
-        return res;
+class XmlFeedAdapter {
+    private XmlStockTicker ticker;
+    private JsonAnalyticsConsumer consumer;
+
+    public XmlFeedAdapter(XmlStockTicker ticker, JsonAnalyticsConsumer consumer) {
+        this.ticker = ticker;
+        this.consumer = consumer;
+    }
+
+    public void processFeed() {
+        String xml = ticker.getLatestXml();
+        String symbol = extractTag(xml, "symbol", "UNKNOWN");
+        String price = extractTag(xml, "price", "0.0");
+        String volume = extractTag(xml, "volume", "0");
+
+        String json = String.format(
+            "{\"symbol\":\"%s\",\"price\":%s,\"volume\":%s}",
+            symbol, price, volume
+        );
+        consumer.consumeJson(json);
+    }
+
+    private String extractTag(String xml, String tag, String defaultVal) {
+        Matcher m = Pattern.compile("<" + tag + ">(.*?)</" + tag + ">").matcher(xml);
+        return m.find() ? m.group(1) : defaultVal;
     }
 }
 
-class FileScanner {
-    Map<String, String> scan(String dir) {
-        return Map.of(dir + "/a.db", "h1", dir + "/b.log", "h2_new");
-    }
-}
-
-class AesEncryptor {
-    byte[] encryptPayload(Map<String, String> files) {
-        return ("ENC:" + files.keySet()).getBytes(StandardCharsets.UTF_8);
-    }
-}
-
-class CloudStorageClient {
-    String upload(byte[] data) {
-        System.out.println("Uploaded " + data.length + " bytes");
-        return "SNAP_01";
-    }
-}
-
-class RetentionCleaner {
-    void purgeExpired() { System.out.println("Purged expired snapshots"); }
-}
-
-class BackupFacade {
-    private BackupStrategy strategy;
-    private final FileScanner scanner = new FileScanner();
-    private final AesEncryptor encryptor = new AesEncryptor();
-    private final CloudStorageClient cloud = new CloudStorageClient();
-    private final RetentionCleaner retention = new RetentionCleaner();
-    private Map<String, String> lastFull = new HashMap<>(Map.of("/app/a.db", "h1", "/app/b.log", "h2"));
-    private Map<String, String> lastAny = new HashMap<>(lastFull);
-
-    BackupFacade(BackupStrategy strategy) { this.strategy = strategy; }
-    void setStrategy(BackupStrategy strategy) { this.strategy = strategy; }
-
-    String runBackupJob(String directory) {
-        Map<String, String> scanned = scanner.scan(directory);
-        Map<String, String> selected = strategy.filterFiles(scanned, lastFull, lastAny);
-        byte[] enc = encryptor.encryptPayload(selected);
-        String snapId = cloud.upload(enc);
-        lastAny.putAll(selected);
-        if (strategy instanceof FullBackupStrategy) lastFull = new HashMap<>(scanned);
-        retention.purgeExpired();
-        return snapId;
+public class Task11 {
+    public static void main(String[] args) {
+        XmlFeedAdapter adapter = new XmlFeedAdapter(new XmlStockTicker(), new ConsoleAnalyticsConsumer());
+        adapter.processFeed();
     }
 }

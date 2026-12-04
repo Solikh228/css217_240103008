@@ -1,64 +1,72 @@
-import java.util.List;
+import java.util.*;
 
-interface CalorieCalculationStrategy {
-    double estimateKcal(double weightKg, double durationMin, double avgHr, List<Double> samples);
-}
+class DomainEntity {
+    String id;
+    String name;
+    List<String> tags;
 
-class CardioMetStrategy implements CalorieCalculationStrategy {
-    public double estimateKcal(double w, double dur, double avgHr, List<Double> s) {
-        double met = avgHr > 140 ? 8.0 : 5.5;
-        return Math.round(met * 3.5 * w / 200.0 * dur * 100.0) / 100.0;
+    public DomainEntity(String id, String name, List<String> tags) {
+        this.id = id;
+        this.name = name;
+        this.tags = tags;
+    }
+
+    public String toString() {
+        return "Entity{id='" + id + "', name='" + name + "', tags=" + tags + "}";
     }
 }
 
-class StrengthLoadStrategy implements CalorieCalculationStrategy {
-    public double estimateKcal(double w, double dur, double avgHr, List<Double> s) {
-        double avg = s.isEmpty() ? 0 : s.stream().mapToDouble(Double::doubleValue).average().orElse(0);
-        return Math.round((4.5 + avg * 0.02) * 3.5 * w / 200.0 * dur * 100.0) / 100.0;
+interface RepositoryQueryInterface {
+    List<DomainEntity> find(Map<String, String> filters, int limit, int offset);
+}
+
+class NoSqlDocumentDriver {
+    public List> queryDocuments(String mongoLikeQuery, String cursor, int pageSize) {
+        System.out.println("[NoSQL] Running query: " + mongoLikeQuery + " | cursor=" + cursor + " | size=" + pageSize);
+
+        Map<String, Object> doc = new HashMap<>();
+        doc.put("_id", "doc_101");
+        doc.put("name", "Sensor-X");
+        doc.put("nestedTags", List.of(List.of("iot", "v2"), List.of("active")));
+        return List.of(doc);
     }
 }
 
-class HiitIntervalStrategy implements CalorieCalculationStrategy {
-    public double estimateKcal(double w, double dur, double avgHr, List<Double> s) {
-        long peaks = s.stream().filter(hr -> hr > 165).count();
-        return Math.round((10.5 * 3.5 * w / 200.0 * dur + peaks * 1.8) * 100.0) / 100.0;
+class NoSqlQueryAdapter implements RepositoryQueryInterface {
+    private NoSqlDocumentDriver driver;
+
+    public NoSqlQueryAdapter(NoSqlDocumentDriver driver) {
+        this.driver = driver;
+    }
+
+    @SuppressWarnings("unchecked")
+    public List<DomainEntity> find(Map<String, String> filters, int limit, int offset) {
+        StringBuilder query = new StringBuilder("{ ");
+        filters.forEach((k, v) -> query.append("\"").append(k).append("\": \"").append(v).append("\", "));
+        query.append("}");
+
+        String cursor = "offset_" + offset;
+        List> rawDocs = driver.queryDocuments(query.toString(), cursor, limit);
+
+        List<DomainEntity> result = new ArrayList<>();
+        for (Map<String, Object> doc : rawDocs) {
+            List<String> flatTags = new ArrayList<>();
+            List<List<String>> nested = (List<List<String>>) doc.get("nestedTags");
+            if (nested != null) {
+                for (List<String> group : nested) {
+                    flatTags.addAll(group);
+                }
+            }
+            result.add(new DomainEntity((String) doc.get("_id"), (String) doc.get("name"), flatTags));
+        }
+        return result;
     }
 }
 
-class HeartRateSensor {
-    double averageBpm(List<Double> s) { return s.isEmpty() ? 0 : s.stream().mapToDouble(Double::doubleValue).average().orElse(0); }
-}
-
-class SessionTimer {
-    double getDurationMinutes(List<Double> s) { return s.size() * 0.5; }
-}
-
-class UserBiometricsStore {
-    double getWeightKg(String userId) { return 63.0; }
-}
-
-class ActivityLogRepository {
-    void save(String userId, double kcal, double min) {
-        System.out.println("Workout saved for " + userId + ": " + min + "m, " + kcal + " kcal");
-    }
-}
-
-class WorkoutSessionFacade {
-    private CalorieCalculationStrategy strategy;
-    private final HeartRateSensor hrSensor = new HeartRateSensor();
-    private final SessionTimer timer = new SessionTimer();
-    private final UserBiometricsStore biometrics = new UserBiometricsStore();
-    private final ActivityLogRepository repo = new ActivityLogRepository();
-
-    WorkoutSessionFacade(CalorieCalculationStrategy strategy) { this.strategy = strategy; }
-    void setStrategy(CalorieCalculationStrategy strategy) { this.strategy = strategy; }
-
-    double completeWorkout(String userId, List<Double> telemetrySamples) {
-        double w = biometrics.getWeightKg(userId);
-        double hr = hrSensor.averageBpm(telemetrySamples);
-        double dur = timer.getDurationMinutes(telemetrySamples);
-        double kcal = strategy.estimateKcal(w, dur, hr, telemetrySamples);
-        repo.save(userId, kcal, dur);
-        return kcal;
+public class Task14 {
+    public static void main(String[] args) {
+        RepositoryQueryInterface repo = new NoSqlQueryAdapter(new NoSqlDocumentDriver());
+        List<DomainEntity> entities = repo.find(Map.of("status", "active"), 10, 0);
+        entities.forEach(System.out::println);
     }
 }

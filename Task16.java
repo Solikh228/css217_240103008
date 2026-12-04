@@ -1,65 +1,56 @@
-record LoanApplication(String applicantId, double amount, double monthlyIncome, double monthlyDebt, double cashflowGrowth) {}
-record UnderwritingReport(String applicantId, boolean approved, double riskScore, String reason) {}
+import java.util.*;
 
-interface RiskScoringStrategy {
-    UnderwritingReport score(int creditScore, double dti, LoanApplication app);
+interface DocumentRepository {
+    String readDoc(String docId);
+    void deleteDoc(String docId);
 }
 
-class ConservativeCreditStrategy implements RiskScoringStrategy {
-    public UnderwritingReport score(int cs, double dti, LoanApplication app) {
-        return new UnderwritingReport(app.applicantId(), cs >= 740 && dti <= 0.30, cs, "Conservative check");
+class ConfidentialVault implements DocumentRepository {
+    private Map<String, String> docs = new HashMap<>(Map.of("doc1", "Top Secret Report"));
+
+    public String readDoc(String docId) {
+        return docs.getOrDefault(docId, "Not found");
+    }
+
+    public void deleteDoc(String docId) {
+        docs.remove(docId);
+        System.out.println("Deleted " + docId);
     }
 }
 
-class StandardRetailStrategy implements RiskScoringStrategy {
-    public UnderwritingReport score(int cs, double dti, LoanApplication app) {
-        return new UnderwritingReport(app.applicantId(), cs >= 660 && dti <= 0.42, cs * (1.0 - dti), "Retail scorecard");
+class RoleAccessProxy implements DocumentRepository {
+    private ConfidentialVault vault;
+    private String role;
+
+    public RoleAccessProxy(ConfidentialVault vault, String role) {
+        this.vault = vault;
+        this.role = role;
     }
-}
 
-class CashFlowGrowthStrategy implements RiskScoringStrategy {
-    public UnderwritingReport score(int cs, double dti, LoanApplication app) {
-        double adj = cs + app.cashflowGrowth() * 500.0;
-        return new UnderwritingReport(app.applicantId(), adj >= 680 && dti <= 0.50, adj, "Cash-flow check");
+    public String readDoc(String docId) {
+        return vault.readDoc(docId);
     }
-}
 
-class CreditBureauAdapter {
-    int fetchScore(String id) { return 715; }
-}
-
-class DebtToIncomeCalculator {
-    double compute(double debt, double income) { return debt / Math.max(1.0, income); }
-}
-
-class FraudScreeningEngine {
-    boolean hasFraudFlags(LoanApplication app) { return app.applicantId().startsWith("FRAUD"); }
-}
-
-class ComplianceAuditLogger {
-    void appendImmutable(UnderwritingReport r) { System.out.println("AUDIT: " + r); }
-}
-
-class UnderwritingFacade {
-    private RiskScoringStrategy strategy;
-    private final CreditBureauAdapter bureau = new CreditBureauAdapter();
-    private final DebtToIncomeCalculator dtiCalc = new DebtToIncomeCalculator();
-    private final FraudScreeningEngine fraud = new FraudScreeningEngine();
-    private final ComplianceAuditLogger audit = new ComplianceAuditLogger();
-
-    UnderwritingFacade(RiskScoringStrategy strategy) { this.strategy = strategy; }
-    void setStrategy(RiskScoringStrategy strategy) { this.strategy = strategy; }
-
-    UnderwritingReport evaluate(LoanApplication app) {
-        if (fraud.hasFraudFlags(app)) {
-            UnderwritingReport r = new UnderwritingReport(app.applicantId(), false, 0.0, "SHORT_CIRCUIT: Fraud");
-            audit.appendImmutable(r);
-            return r;
+    public void deleteDoc(String docId) {
+        if (!"Admin".equalsIgnoreCase(role)) {
+            throw new SecurityException("Access denied for role: " + role);
         }
-        int score = bureau.fetchScore(app.applicantId());
-        double dti = dtiCalc.compute(app.monthlyDebt(), app.monthlyIncome());
-        UnderwritingReport r = strategy.score(score, dti, app);
-        audit.appendImmutable(r);
-        return r;
+        vault.deleteDoc(docId);
+    }
+}
+
+public class Task16 {
+    public static void main(String[] args) {
+        ConfidentialVault vault = new ConfidentialVault();
+        DocumentRepository viewer = new RoleAccessProxy(vault, "Viewer");
+        DocumentRepository admin = new RoleAccessProxy(vault, "Admin");
+
+        System.out.println("Viewer reads: " + viewer.readDoc("doc1"));
+        try {
+            viewer.deleteDoc("doc1");
+        } catch (SecurityException e) {
+            System.out.println(e.getMessage());
+        }
+        admin.deleteDoc("doc1");
     }
 }

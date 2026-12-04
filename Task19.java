@@ -1,66 +1,52 @@
-import java.util.List;
+import java.util.*;
 
-record Waypoint(double lat, double lon, double alt) {}
-
-interface FlightPathStrategy {
-    List<Waypoint> planTrajectory(List<Waypoint> waypoints);
+interface SmsGateway {
+    void sendMessage(String recipient, String text);
 }
 
-class EnergyOptimalFlight implements FlightPathStrategy {
-    public List<Waypoint> planTrajectory(List<Waypoint> wps) {
-        return wps.stream().map(w -> new Waypoint(w.lat(), w.lon(), Math.min(w.alt(), 40.0))).toList();
+class CarrierSmsGateway implements SmsGateway {
+    public void sendMessage(String recipient, String text) {
+        System.out.println("[Carrier] Sent to " + recipient + ": " + text);
     }
 }
 
-class WindCompensationFlight implements FlightPathStrategy {
-    public List<Waypoint> planTrajectory(List<Waypoint> wps) {
-        return wps.stream().map(w -> new Waypoint(w.lat() + 0.0002, w.lon() - 0.0002, w.alt())).toList();
+class RateLimitProxy implements SmsGateway {
+    private SmsGateway gateway;
+    private int maxRequests;
+    private long windowMillis;
+    private String clientKey;
+    private Map<String, Deque<Long>> history = new HashMap<>();
+
+    public RateLimitProxy(SmsGateway gateway, String clientKey, int maxRequests, long windowMillis) {
+        this.gateway = gateway;
+        this.clientKey = clientKey;
+        this.maxRequests = maxRequests;
+        this.windowMillis = windowMillis;
+    }
+
+    public void sendMessage(String recipient, String text) {
+        long now = System.currentTimeMillis();
+        Deque<Long> times = history.computeIfAbsent(clientKey, k -> new ArrayDeque<>());
+
+        while (!times.isEmpty() && now - times.peekFirst() > windowMillis) {
+            times.pollFirst();
+        }
+
+        if (times.size() >= maxRequests) {
+            System.out.println("[RateLimit] Rejected for " + clientKey + ": quota exceeded");
+            return;
+        }
+
+        times.addLast(now);
+        gateway.sendMessage(recipient, text);
     }
 }
 
-class HighObstacleClearanceFlight implements FlightPathStrategy {
-    public List<Waypoint> planTrajectory(List<Waypoint> wps) {
-        return wps.stream().map(w -> new Waypoint(w.lat(), w.lon(), Math.max(w.alt(), 120.0))).toList();
+public class Task19 {
+    public static void main(String[] args) {
+        SmsGateway sms = new RateLimitProxy(new CarrierSmsGateway(), "client_A", 2, 5000);
+        sms.sendMessage("+77001112233", "Code 1");
+        sms.sendMessage("+77001112233", "Code 2");
+        sms.sendMessage("+77001112233", "Code 3");
     }
 }
-
-class GpsBarometerUnit {
-    Waypoint currentCoords() { return new Waypoint(43.25, 76.92, 50.0); }
-}
-
-class BatteryHealthMonitor {
-    private final double voltage;
-    BatteryHealthMonitor(double voltage) { this.voltage = voltage; }
-    boolean isCritical() { return voltage < 10.2; }
-}
-
-class PayloadLatchController {
-    boolean isLocked() { return true; }
-}
-
-class RotorEscDriver {
-    String followPath(List<Waypoint> path) { return "FLIGHT_OK(" + path.size() + " wps)"; }
-    String emergencyLand(Waypoint pos) { return "EMERGENCY_LAND(" + pos.lat() + "," + pos.lon() + ")"; }
-}
-
-class FlightControlFacade {
-    private FlightPathStrategy strategy;
-    private final GpsBarometerUnit gps = new GpsBarometerUnit();
-    private final BatteryHealthMonitor battery;
-    private final PayloadLatchController latch = new PayloadLatchController();
-    private final RotorEscDriver esc = new RotorEscDriver();
-
-    FlightControlFacade(FlightPathStrategy strategy, double voltage) {
-        this.strategy = strategy;
-        this.battery = new BatteryHealthMonitor(voltage);
-    }
-
-    void setStrategy(FlightPathStrategy strategy) { this.strategy = strategy; }
-
-    String executeDeliveryLeg(List<Waypoint> waypoints) {
-        if (!latch.isLocked()) throw new IllegalStateException("Latch unlocked");
-        if (battery.isCritical()) return esc.emergencyLand(gps.currentCoords());
-        return esc.followPath(strategy.planTrajectory(waypoints));
-    }
-}
-vibe code

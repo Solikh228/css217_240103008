@@ -1,68 +1,67 @@
-import java.util.List;
-
-record Coord(double lat, double lon) {}
-
-interface RoutingStrategy {
-    List<Coord> computeRoute(Coord origin, Coord destination, double trafficFactor);
+interface PaymentGateway {
+    String charge(String accountId, long amountCents);
+    boolean refund(String transactionId);
 }
 
-class FastestTimeRouting implements RoutingStrategy {
-    public List<Coord> computeRoute(Coord o, Coord d, double tf) {
-        return List.of(o, new Coord((o.lat() + d.lat()) / 2 + 0.02 * tf, (o.lon() + d.lon()) / 2), d);
+class StripeSdk {
+    public String makePayment(String customer, double dollars) {
+        if (dollars <= 0) throw new IllegalArgumentException("Invalid amount");
+        return "stripe_tx_" + customer + "_" + (long)(dollars * 100);
+    }
+
+    public int reversePayment(String txId) {
+        return 200;
     }
 }
 
-class ShortestDistanceRouting implements RoutingStrategy {
-    public List<Coord> computeRoute(Coord o, Coord d, double tf) { return List.of(o, d); }
-}
+class PayPalLegacySdk {
+    public String sendMoney(String email, String amountStr) {
+        return "pp_tx_" + email + "_" + amountStr;
+    }
 
-class AvoidTollsRouting implements RoutingStrategy {
-    public List<Coord> computeRoute(Coord o, Coord d, double tf) {
-        return List.of(o, new Coord(o.lat() - 0.05, d.lon() + 0.05), d);
+    public String cancelTransaction(String id) {
+        return "SUCCESS";
     }
 }
 
-class GpsTracker {
-    Coord currentPosition() { return new Coord(43.2389, 76.8897); }
-}
+class StripeSdkAdapter implements PaymentGateway {
+    private StripeSdk stripe = new StripeSdk();
 
-class MapTileLoader {
-    void preloadCorridor(List<Coord> pts) { System.out.println("Loaded tiles for " + pts.size() + " points"); }
-}
-
-class TrafficFeedClient {
-    double getCongestionMultiplier() { return 1.25; }
-}
-
-class VoiceGuidanceUnit {
-    void announceRoute(List<Coord> pts) { System.out.println("Voice guidance: " + pts); }
-}
-
-class NavigationFacade {
-    private RoutingStrategy strategy;
-    private final GpsTracker gps = new GpsTracker();
-    private final MapTileLoader tiles = new MapTileLoader();
-    private final TrafficFeedClient traffic = new TrafficFeedClient();
-    private final VoiceGuidanceUnit voice = new VoiceGuidanceUnit();
-    private Coord destination;
-
-    NavigationFacade(RoutingStrategy strategy) { this.strategy = strategy; }
-
-    List<Coord> startNavigation(Coord origin, Coord destination) {
-        this.destination = destination;
-        return applyRoute(origin, destination);
+    public String charge(String accountId, long amountCents) {
+        try {
+            return stripe.makePayment(accountId, amountCents / 100.0);
+        } catch (IllegalArgumentException e) {
+            throw new RuntimeException("Stripe charge failed: " + e.getMessage());
+        }
     }
 
-    List<Coord> swapStrategyMidTrip(RoutingStrategy newStrategy) {
-        this.strategy = newStrategy;
-        if (destination == null) throw new IllegalStateException("No active trip");
-        return applyRoute(gps.currentPosition(), destination);
+    public boolean refund(String transactionId) {
+        return stripe.reversePayment(transactionId) == 200;
+    }
+}
+
+class PayPalLegacyAdapter implements PaymentGateway {
+    private PayPalLegacySdk paypal = new PayPalLegacySdk();
+
+    public String charge(String accountId, long amountCents) {
+        String dollars = String.format("%.2f", amountCents / 100.0);
+        return paypal.sendMoney(accountId, dollars);
     }
 
-    private List<Coord> applyRoute(Coord start, Coord end) {
-        List<Coord> route = strategy.computeRoute(start, end, traffic.getCongestionMultiplier());
-        tiles.preloadCorridor(route);
-        voice.announceRoute(route);
-        return route;
+    public boolean refund(String transactionId) {
+        return "SUCCESS".equals(paypal.cancelTransaction(transactionId));
+    }
+}
+
+public class Task10 {
+    public static void main(String[] args) {
+        PaymentGateway stripe = new StripeSdkAdapter();
+        PaymentGateway paypal = new PayPalLegacyAdapter();
+
+        String tx1 = stripe.charge("user_1", 1599);
+        System.out.println("Stripe TX: " + tx1 + ", refunded: " + stripe.refund(tx1));
+
+        String tx2 = paypal.charge("user@mail.com", 2500);
+        System.out.println("PayPal TX: " + tx2 + ", refunded: " + paypal.refund(tx2));
     }
 }

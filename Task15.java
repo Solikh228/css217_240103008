@@ -1,61 +1,54 @@
-record HvacCommand(boolean compressorOn, int fanSpeedPct, int damperOpenPct) {}
-
-interface ClimateStrategy {
-    HvacCommand evaluate(double tempC, double humidityPct);
+interface Graphic {
+    void display();
+    String getDimensions();
 }
 
-class EcoAwayStrategy implements ClimateStrategy {
-    public HvacCommand evaluate(double t, double h) {
-        boolean on = t > 28.0 || t < 16.0;
-        return new HvacCommand(on, on ? 30 : 0, 25);
+class HighResImage implements Graphic {
+    private String filename;
+    private String dimensions;
+
+    public HighResImage(String filename) {
+        this.filename = filename;
+        this.dimensions = "3840x2160";
+        System.out.println("Loading heavy image from disk: " + filename);
+    }
+
+    public void display() {
+        System.out.println("Displaying " + filename);
+    }
+
+    public String getDimensions() {
+        return dimensions;
     }
 }
 
-class ComfortHoldStrategy implements ClimateStrategy {
-    public HvacCommand evaluate(double t, double h) {
-        boolean on = Math.abs(t - 22.0) > 0.8 || h > 60.0;
-        return new HvacCommand(on, on ? 60 : 20, 60);
+class ImageProxy implements Graphic {
+    private String filename;
+    private String cachedDimensions;
+    private HighResImage realImage;
+
+    public ImageProxy(String filename, String cachedDimensions) {
+        this.filename = filename;
+        this.cachedDimensions = cachedDimensions;
+    }
+
+    public void display() {
+        if (realImage == null) {
+            realImage = new HighResImage(filename);
+        }
+        realImage.display();
+    }
+
+    public String getDimensions() {
+        return cachedDimensions;
     }
 }
 
-class RapidPreconditionStrategy implements ClimateStrategy {
-    public HvacCommand evaluate(double t, double h) { return new HvacCommand(true, 100, 100); }
-}
-
-class ThermostatSensor {
-    double readCelsius(String zoneId) { return 24.5; }
-}
-
-class HumidityMonitor {
-    double readHumidity(String zoneId) { return 52.0; }
-}
-
-class DamperActuator {
-    void setPosition(String zoneId, int pct) { System.out.println("[" + zoneId + "] Damper=" + pct + "%"); }
-}
-
-class CompressorRelay {
-    void setState(String zoneId, boolean on, int fan) {
-        System.out.println("[" + zoneId + "] Compressor=" + on + ", Fan=" + fan + "%");
-    }
-}
-
-class HvacControlFacade {
-    private ClimateStrategy strategy;
-    private final ThermostatSensor thermostat = new ThermostatSensor();
-    private final HumidityMonitor humidity = new HumidityMonitor();
-    private final DamperActuator damper = new DamperActuator();
-    private final CompressorRelay compressor = new CompressorRelay();
-
-    HvacControlFacade(ClimateStrategy strategy) { this.strategy = strategy; }
-    void setStrategy(ClimateStrategy strategy) { this.strategy = strategy; }
-
-    HvacCommand regulateZone(String zoneId) {
-        double t = thermostat.readCelsius(zoneId);
-        double h = humidity.readHumidity(zoneId);
-        HvacCommand cmd = strategy.evaluate(t, h);
-        damper.setPosition(zoneId, cmd.damperOpenPct());
-        compressor.setState(zoneId, cmd.compressorOn(), cmd.fanSpeedPct());
-        return cmd;
+public class Task15 {
+    public static void main(String[] args) {
+        Graphic img = new ImageProxy("photo_4k.png", "3840x2160");
+        System.out.println("Dimensions: " + img.getDimensions());
+        img.display();
+        img.display();
     }
 }

@@ -1,105 +1,59 @@
 import java.util.*;
 
-interface CachePolicyStrategy {
-    Object get(LinkedHashMap<String, Object> store, String key);
-    void put(LinkedHashMap<String, Object> store, String key, Object value, int capacity);
+interface ModernInventoryService {
+    void updateStock(String sku, int quantity);
+    int getStock(String sku);
 }
 
-class LruEvictionStrategy implements CachePolicyStrategy {
-    public Object get(LinkedHashMap<String, Object> store, String key) {
-        if (!store.containsKey(key)) return null;
-        Object val = store.remove(key);
-        store.put(key, val);
-        return val;
-    }
+interface LegacyErpSystem {
+    void writeRecord(String fixedWidthRecord);
+    String readRecord(String sku);
+}
 
-    public void put(LinkedHashMap<String, Object> store, String key, Object value, int capacity) {
-        if (store.containsKey(key)) {
-            store.remove(key);
-        } else if (store.size() >= capacity) {
-            store.remove(store.keySet().iterator().next());
+class TwoWayInventoryAdapter implements ModernInventoryService, LegacyErpSystem {
+    private Map<String, Integer> modernDb = new HashMap<>();
+    private Map<String, String> legacyDb = new HashMap<>();
+    private boolean syncing = false;
+
+    public void updateStock(String sku, int quantity) {
+        modernDb.put(sku, quantity);
+        if (!syncing) {
+            syncing = true;
+            String record = String.format("%-6s%04d", sku, quantity);
+            writeRecord(record);
+            syncing = false;
         }
-        store.put(key, value);
     }
-}
 
-class FifoEvictionStrategy implements CachePolicyStrategy {
-    public Object get(LinkedHashMap<String, Object> store, String key) { return store.get(key); }
+    public int getStock(String sku) {
+        return modernDb.getOrDefault(sku, 0);
+    }
 
-    public void put(LinkedHashMap<String, Object> store, String key, Object value, int capacity) {
-        if (!store.containsKey(key) && store.size() >= capacity) {
-            store.remove(store.keySet().iterator().next());
+    public void writeRecord(String fixedWidthRecord) {
+        String sku = fixedWidthRecord.substring(0, 6).trim();
+        int qty = Integer.parseInt(fixedWidthRecord.substring(6, 10).trim());
+        legacyDb.put(sku, fixedWidthRecord);
+
+        if (!syncing) {
+            syncing = true;
+            updateStock(sku, qty);
+            syncing = false;
         }
-        store.put(key, value);
+    }
+
+    public String readRecord(String sku) {
+        return legacyDb.getOrDefault(sku, String.format("%-6s0000", sku));
     }
 }
 
-class TtlExpirationStrategy implements CachePolicyStrategy {
-    private record Entry(Object val, long expiresAt) {}
-    private final long ttlMillis;
-    TtlExpirationStrategy(long ttlMillis) { this.ttlMillis = ttlMillis; }
+public class Task13 {
+    public static void main(String[] args) {
+        TwoWayInventoryAdapter adapter = new TwoWayInventoryAdapter();
 
-    public Object get(LinkedHashMap<String, Object> store, String key) {
-        Entry e = (Entry) store.get(key);
-        if (e == null) return null;
-        if (System.currentTimeMillis() > e.expiresAt()) {
-            store.remove(key);
-            return null;
-        }
-        return e.val();
-    }
+        adapter.updateStock("SKU12", 42);
+        System.out.println("Legacy record: [" + adapter.readRecord("SKU12") + "]");
 
-    public void put(LinkedHashMap<String, Object> store, String key, Object value, int capacity) {
-        if (store.size() >= capacity) store.remove(store.keySet().iterator().next());
-        store.put(key, new Entry(value, System.currentTimeMillis() + ttlMillis));
-    }
-}
-
-class QuerySanitizer {
-    String normalize(String sql, Map<String, Object> params) {
-        if (sql.contains(";")) throw new IllegalArgumentException("Unsafe SQL");
-        return sql.trim() + "::" + new TreeMap<>(params);
-    }
-}
-
-class MemoryCacheStore {
-    final int capacity;
-    final LinkedHashMap<String, Object> map = new LinkedHashMap<>();
-    MemoryCacheStore(int capacity) { this.capacity = capacity; }
-}
-
-class ConnectionPool {
-    List<String> runSql(String sql, Map<String, Object> params) { return List.of("ROW_1:" + sql); }
-}
-
-class QueryMetricsRecorder {
-    void record(boolean hit) { System.out.println("Cache hit=" + hit); }
-}
-
-class DataAccessFacade {
-    private CachePolicyStrategy strategy;
-    private final QuerySanitizer sanitizer = new QuerySanitizer();
-    private final MemoryCacheStore cache;
-    private final ConnectionPool pool = new ConnectionPool();
-    private final QueryMetricsRecorder metrics = new QueryMetricsRecorder();
-
-    DataAccessFacade(CachePolicyStrategy strategy, int capacity) {
-        this.strategy = strategy;
-        this.cache = new MemoryCacheStore(capacity);
-    }
-
-    void setStrategy(CachePolicyStrategy strategy) { this.strategy = strategy; }
-
-    Object executeQuery(String sql, Map<String, Object> params) {
-        String key = sanitizer.normalize(sql, params);
-        Object hit = strategy.get(cache.map, key);
-        if (hit != null) {
-            metrics.record(true);
-            return hit;
-        }
-        metrics.record(false);
-        Object res = pool.runSql(sql, params);
-        strategy.put(cache.map, key, res, cache.capacity);
-        return res;
+        adapter.writeRecord("SKU99 0105");
+        System.out.println("Modern stock for SKU99: " + adapter.getStock("SKU99"));
     }
 }

@@ -1,66 +1,65 @@
-interface DeploymentStrategy {
-    void rollout(String artifact, LoadBalancerController lb);
-    void rollback(String artifact, LoadBalancerController lb);
+import java.util.*;
+
+interface ConfigDataset {
+    String getValue(String key);
+    void setValue(String key, String val);
 }
 
-class BlueGreenRollout implements DeploymentStrategy {
-    public void rollout(String a, LoadBalancerController lb) { lb.switchTraffic("GREEN", 100); }
-    public void rollback(String a, LoadBalancerController lb) { lb.switchTraffic("BLUE", 100); }
-}
+class HeavyConfigStore implements ConfigDataset {
+    private Map<String, String> data;
 
-class CanaryTrafficRollout implements DeploymentStrategy {
-    public void rollout(String a, LoadBalancerController lb) { lb.switchTraffic("CANARY", 10); }
-    public void rollback(String a, LoadBalancerController lb) { lb.switchTraffic("STABLE", 100); }
-}
-
-class RollingBatchRollout implements DeploymentStrategy {
-    public void rollout(String a, LoadBalancerController lb) { lb.switchTraffic("BATCH_V2", 50); }
-    public void rollback(String a, LoadBalancerController lb) { lb.switchTraffic("BATCH_V1", 100); }
-}
-
-class ArtifactSignatureVerifier {
-    boolean verify(String artifact) { return artifact.endsWith(".signed"); }
-}
-
-class SmokeTestRunner {
-    boolean run(String artifact) { return true; }
-}
-
-class LoadBalancerController {
-    void switchTraffic(String pool, int pct) { System.out.println("LB -> " + pool + " (" + pct + "%)"); }
-}
-
-class HealthProbeMonitor {
-    private final boolean healthy;
-    HealthProbeMonitor(boolean healthy) { this.healthy = healthy; }
-    boolean isHealthy() { return healthy; }
-}
-
-class ReleaseFacade {
-    private DeploymentStrategy strategy;
-    private final ArtifactSignatureVerifier verifier = new ArtifactSignatureVerifier();
-    private final SmokeTestRunner smoke = new SmokeTestRunner();
-    private final LoadBalancerController lb = new LoadBalancerController();
-    private final HealthProbeMonitor probes;
-
-    ReleaseFacade(DeploymentStrategy strategy, boolean healthy) {
-        this.strategy = strategy;
-        this.probes = new HealthProbeMonitor(healthy);
+    public HeavyConfigStore(Map<String, String> initialData) {
+        this.data = new HashMap<>(initialData);
     }
 
-    void setStrategy(DeploymentStrategy strategy) { this.strategy = strategy; }
+    public HeavyConfigStore deepCopy() {
+        System.out.println("[HeavyConfigStore] Cloning dataset in memory");
+        return new HeavyConfigStore(this.data);
+    }
 
-    String deployRelease(String buildArtifact) {
-        if (!verifier.verify(buildArtifact)) throw new SecurityException("Bad signature");
-        if (!smoke.run(buildArtifact)) throw new IllegalStateException("Smoke tests failed");
-        strategy.rollout(buildArtifact, lb);
-        if (!probes.isHealthy()) {
-            strategy.rollback(buildArtifact, lb);
-            System.out.println("Release log: ROLLED BACK " + buildArtifact);
-            return "ROLLED_BACK";
+    public String getValue(String key) {
+        return data.get(key);
+    }
+
+    public void setValue(String key, String val) {
+        data.put(key, val);
+    }
+}
+
+class CopyOnWriteProxy implements ConfigDataset {
+    private HeavyConfigStore store;
+    private boolean isCopied = false;
+
+    public CopyOnWriteProxy(HeavyConfigStore sharedStore) {
+        this.store = sharedStore;
+    }
+
+    public String getValue(String key) {
+        return store.getValue(key);
+    }
+
+    public void setValue(String key, String val) {
+        if (!isCopied) {
+            store = store.deepCopy();
+            isCopied = true;
         }
-        System.out.println("Release log: DEPLOYED " + buildArtifact);
-        return "DEPLOYED";
+        store.setValue(key, val);
     }
 }
-//vibe code
+
+public class Task21 {
+    public static void main(String[] args) {
+        HeavyConfigStore shared = new HeavyConfigStore(Map.of("theme", "dark", "timeout", "30"));
+
+        ConfigDataset proxy1 = new CopyOnWriteProxy(shared);
+        ConfigDataset proxy2 = new CopyOnWriteProxy(shared);
+
+        System.out.println("Proxy1 theme: " + proxy1.getValue("theme"));
+        System.out.println("Proxy2 theme: " + proxy2.getValue("theme"));
+
+        proxy2.setValue("theme", "light");
+
+        System.out.println("Proxy1 theme after proxy2 edit: " + proxy1.getValue("theme"));
+        System.out.println("Proxy2 theme after proxy2 edit: " + proxy2.getValue("theme"));
+    }
+}

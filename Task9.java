@@ -1,61 +1,39 @@
-interface BitrateStrategy {
-    String selectResolution(double bandwidthMbps);
+interface AudioPlayer {
+    void play(String fileName);
 }
 
-class DataSaverStrategy implements BitrateStrategy {
-    public String selectResolution(double bw) { return "480p"; }
-}
+class AdvancedCodecLibrary {
+    public void decodeFlac(String path) {
+        System.out.println("Playing FLAC file: " + path);
+    }
 
-class BalancedAutoStrategy implements BitrateStrategy {
-    public String selectResolution(double bw) {
-        if (bw >= 10.0) return "1080p";
-        if (bw >= 4.0) return "720p";
-        return "480p";
+    public void decodeOgg(String path) {
+        System.out.println("Playing OGG file: " + path);
     }
 }
 
-class UltraHdStrategy implements BitrateStrategy {
-    public String selectResolution(double bw) { return bw >= 25.0 ? "2160p" : "1440p"; }
-}
+class MediaFormatAdapter implements AudioPlayer {
+    private AdvancedCodecLibrary codecLib = new AdvancedCodecLibrary();
 
-class BufferMonitor {
-    double currentBandwidthMbps() { return 14.0; }
-}
-
-class VideoDecoder {
-    void configureStream(String url, String res) { System.out.println("Video " + res + " -> " + url); }
-}
-
-class AudioSyncEngine {
-    void lockSync(String url) { System.out.println("Audio sync locked -> " + url); }
-}
-
-class SubtitleRenderer {
-    void attachTrack(String url) { System.out.println("Subtitles active -> " + url); }
-}
-
-class MediaPlayerFacade {
-    private BitrateStrategy strategy;
-    private final BufferMonitor buffer = new BufferMonitor();
-    private final VideoDecoder decoder = new VideoDecoder();
-    private final AudioSyncEngine audio = new AudioSyncEngine();
-    private final SubtitleRenderer subtitles = new SubtitleRenderer();
-    private String activeUrl;
-
-    MediaPlayerFacade(BitrateStrategy strategy) { this.strategy = strategy; }
-
-    void playStream(String streamUrl) {
-        this.activeUrl = streamUrl;
-        String res = strategy.selectResolution(buffer.currentBandwidthMbps());
-        audio.lockSync(streamUrl);
-        decoder.configureStream(streamUrl, res);
-        subtitles.attachTrack(streamUrl);
-    }
-
-    void changeQualityMode(BitrateStrategy newStrategy) {
-        this.strategy = newStrategy;
-        if (activeUrl != null) {
-            decoder.configureStream(activeUrl, strategy.selectResolution(buffer.currentBandwidthMbps()));
+    public void play(String fileName) {
+        String lower = fileName.toLowerCase();
+        if (lower.endsWith(".mp3")) {
+            System.out.println("Playing MP3 natively: " + fileName);
+        } else if (lower.endsWith(".flac")) {
+            codecLib.decodeFlac(fileName);
+        } else if (lower.endsWith(".ogg")) {
+            codecLib.decodeOgg(fileName);
+        } else {
+            System.out.println("Unsupported format: " + fileName);
         }
+    }
+}
+
+public class Task09 {
+    public static void main(String[] args) {
+        AudioPlayer player = new MediaFormatAdapter();
+        player.play("track1.mp3");
+        player.play("album.flac");
+        player.play("voice.ogg");
     }
 }
